@@ -96,6 +96,7 @@ input[type=password],input[type=text],select{width:100%;font-size:16px;padding:1
   <div class="btns">
     <button class="b primary" id="btnStart">시작</button>
     <button class="b danger" id="btnStop" disabled>멈춤</button>
+    <button class="b" id="btnMute" disabled>🎤 마이크 끔</button>
   </div>
   <div class="msg" id="liveMsg"></div>
   <div class="card" id="logCard">
@@ -351,6 +352,8 @@ input[type=password],input[type=text],select{width:100%;font-size:16px;padding:1
     try {
       await session.start();
       $("btnStop").disabled = false;
+      $("btnMute").disabled = false;
+      $("btnMute").textContent = "🎤 마이크 끔";
       acquireWake();
     } catch (e) {
       liveMsg(e.message || String(e));
@@ -360,12 +363,22 @@ input[type=password],input[type=text],select{width:100%;font-size:16px;padding:1
     }
   }
 
+  // 마이크 끔/켬: 끄면 소리 대신 무음을 보냅니다 (녹음과 연결은 계속됩니다)
+  function toggleMute() {
+    if (!session) return;
+    const muted = !session.muted;
+    session.setMuted(muted);
+    $("btnMute").textContent = muted ? "🎤 마이크 켬" : "🎤 마이크 끔";
+    setStatus(muted ? "마이크 끔 (소리 보내지 않음)" : "받아쓰는 중", muted ? "" : "rec");
+  }
+
   async function stop() {
     if (!session) return;
     $("btnStop").disabled = true;
     setStatus("마무리 중…", "");
     const s = session;
     session = null;
+    $("btnMute").disabled = true;
     last = await s.stop();
     $("btnStart").disabled = false;
     $("btnWav").disabled = false;
@@ -429,6 +442,7 @@ input[type=password],input[type=text],select{width:100%;font-size:16px;padding:1
   $("provider").addEventListener("change", () => refreshModels(readForm()));
   $("btnStart").onclick = start;
   $("btnStop").onclick = stop;
+  $("btnMute").onclick = toggleMute;
   $("btnExport").onclick = exportMd;
   $("btnWav").onclick = () => {
     if (!last || !last.wav) return;

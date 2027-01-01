@@ -244,6 +244,12 @@
     return { text: String(alt.transcript || "").trim(), isFinal: !!data.is_final };
   }
 
+  // 마이크 끔: 소리 대신 무음을 보냅니다 (연결과 녹음 시간은 그대로 유지)
+  function maskIfMuted(int16, muted) {
+    if (muted) int16.fill(0);
+    return int16;
+  }
+
   function concatInt16(parts, total) {
     const out = new Int16Array(total);
     let off = 0;
@@ -357,11 +363,14 @@
       this.startedAt = new Date();
       this.finished = null;
       this.stopping = false;
+      this.muted = false;           // 마이크 끔 상태 (무음을 보냅니다)
     }
 
     get translating() { return !!this.cfg.translate && !!this.cfg.llmKey; }
 
     get engine() { return this.cfg.stt || "soniox"; }
+
+    setMuted(value) { this.muted = !!value; }
 
     async start() {
       const eng = this.engine;
@@ -533,6 +542,7 @@
           v = Math.max(-1, Math.min(1, v));
           out[i] = v < 0 ? v * 32768 : v * 32767;
         }
+        maskIfMuted(out, this.muted);
         this.recParts.push(out);
         this.pcm.push(out);
         this.pcmLen += outLen;
@@ -607,7 +617,7 @@
     SONIOX_URL, PROVIDERS, TARGET_LANGS, NO_TRANSLATE, SRC_LANGS,
     splitSentences, languageHints, translationPrompt, summaryPrompt, minutesPrompt,
     splitTranscript, parseSonioxTokens, encodeWav, buildMarkdown, callLLM, buildMinutes, LiveSession,
-    STT_ENGINES, deepgramUrl, parseDeepgramMessage, WhisperSegmenter, GroqWhisperEngine, rmsOf,
+    STT_ENGINES, deepgramUrl, parseDeepgramMessage, WhisperSegmenter, GroqWhisperEngine, rmsOf, maskIfMuted,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.LiveNote = api;
