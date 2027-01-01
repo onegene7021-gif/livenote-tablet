@@ -1,0 +1,385 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<meta name="theme-color" content="#0f1420">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon-192.png">
+<title>LiveNote AI</title>
+<style>
+:root{--bg:#0f1420;--panel:#171e2e;--text:#e9edf5;--sub:#9aa6bf;--acc:#4f7cff;--danger:#e5484d;--ok:#30a46c;--line:#262f44;--tr:#b9d0ff}
+*{box-sizing:border-box}
+html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:"Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh}
+header{padding:10px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
+header h1{font-size:17px;margin:0;flex:1}
+#statusLabel{font-size:13px;color:var(--sub)}
+.dot{width:10px;height:10px;border-radius:50%;background:#555;display:inline-block;margin-right:6px;vertical-align:middle}
+.dot.rec{background:var(--danger);animation:pulse 1.2s infinite}
+@keyframes pulse{50%{opacity:.3}}
+nav{display:flex;border-bottom:1px solid var(--line)}
+nav button{flex:1;background:none;color:var(--sub);border:0;padding:12px;font-size:15px;font-weight:bold;border-bottom:3px solid transparent;border-radius:0}
+nav button.on{color:var(--text);border-bottom-color:var(--acc)}
+section{flex:1;overflow-y:auto;padding:12px 14px;-webkit-overflow-scrolling:touch;display:none}
+section.on{display:flex;flex-direction:column;gap:10px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.card h2{font-size:14px;margin:0 0 6px;color:var(--sub);font-weight:bold}
+.row{padding:8px 0;border-bottom:1px solid var(--line)}
+.row:last-child{border-bottom:0}
+.time{font-size:12px;color:var(--sub)}
+.orig{font-size:19px;line-height:1.45;word-break:keep-all}
+.tr{font-size:16px;line-height:1.45;color:var(--tr);margin-top:4px;word-break:break-word}
+.tr.wait{color:var(--sub);font-style:italic}
+.interim{font-size:18px;color:var(--sub);min-height:26px;word-break:keep-all}
+.summary{white-space:pre-wrap;font-size:15px;line-height:1.5}
+.minutes{white-space:pre-wrap;font-size:15px;line-height:1.55;word-break:keep-all}
+.msg{color:#ffb4b4;font-size:14px}
+.msg:empty{display:none}
+.ok{color:#9be3bd;font-size:14px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+button.b{flex:1;min-width:100px;font-size:16px;padding:13px;border-radius:12px;border:0;color:#fff;font-weight:bold;background:#33405c}
+button.primary{background:var(--acc)}
+button.danger{background:var(--danger)}
+button.b:disabled{opacity:.4}
+label{font-size:14px;color:var(--sub);display:block;margin:8px 0 4px}
+input[type=password],input[type=text],select{width:100%;font-size:16px;padding:11px;border-radius:10px;border:1px solid var(--line);background:#0c1120;color:var(--text)}
+.check{display:flex;align-items:center;gap:8px;font-size:15px;margin-top:8px}
+.check input{width:20px;height:20px}
+.hint{font-size:12px;color:var(--sub);line-height:1.5}
+a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
+</style>
+</head>
+<body>
+<header>
+  <h1>LiveNote AI</h1>
+  <span id="statusLabel"><span class="dot" id="dot"></span><span id="statusText">대기 중</span></span>
+</header>
+<nav>
+  <button data-tab="live" class="on">받아쓰기</button>
+  <button data-tab="minutes">회의록</button>
+  <button data-tab="settings">설정</button>
+</nav>
+
+<!-- 받아쓰기 -->
+<section id="tab-live" class="on">
+  <div class="btns">
+    <button class="b primary" id="btnStart">시작</button>
+    <button class="b danger" id="btnStop" disabled>멈춤</button>
+  </div>
+  <div class="msg" id="liveMsg"></div>
+  <div class="card">
+    <h2>자막 · 번역</h2>
+    <div id="log"><div class="hint">시작을 누르고 말하면 자막이 나옵니다. 번역을 켠 경우 문장 아래에 번역이 붙습니다.</div></div>
+    <div class="interim" id="interim"></div>
+  </div>
+  <div class="card">
+    <h2>실시간 요약</h2>
+    <div id="summaries" class="hint">6문장 또는 90초마다 요약이 추가됩니다.</div>
+  </div>
+  <div class="card">
+    <h2>저장</h2>
+    <div class="btns">
+      <button class="b" id="btnExport">기록 저장 (.md)</button>
+      <button class="b" id="btnWav" disabled>녹음 저장 (.wav)</button>
+    </div>
+    <div class="hint" style="margin-top:6px">녹음 저장은 멈춘 뒤에 누를 수 있습니다. 긴 회의는 파일이 커집니다.</div>
+    <div class="ok" id="saveMsg"></div>
+  </div>
+</section>
+
+<!-- 회의록 -->
+<section id="tab-minutes">
+  <div class="card">
+    <h2>회의록 작성</h2>
+    <div class="hint">받아쓰기 탭에서 만든 자막으로 회의록을 씁니다. 자막이 길면 나눠서 요약한 뒤 합칩니다.</div>
+    <div class="btns" style="margin-top:8px">
+      <button class="b primary" id="btnMinutes">회의록 작성</button>
+      <button class="b" id="btnMinutesSave" disabled>회의록 저장 (.md)</button>
+    </div>
+    <div class="msg" id="minMsg"></div>
+  </div>
+  <div class="card">
+    <div class="minutes" id="minutesOut"><span class="hint">아직 회의록이 없습니다.</span></div>
+  </div>
+</section>
+
+<!-- 설정 -->
+<section id="tab-settings">
+  <div class="card">
+    <h2>음성 인식 (Soniox)</h2>
+    <label for="sonioxKey">Soniox API 키</label>
+    <input type="password" id="sonioxKey" autocomplete="off">
+    <label for="srcLang">말하는 언어</label>
+    <select id="srcLang"></select>
+  </div>
+  <div class="card">
+    <h2>번역 · 회의록 (LLM)</h2>
+    <label for="provider">서비스</label>
+    <select id="provider"></select>
+    <label for="llmKey">API 키</label>
+    <input type="password" id="llmKey" autocomplete="off">
+    <label for="model">번역 모델</label>
+    <select id="model"></select>
+    <label for="summaryModel">요약 모델</label>
+    <select id="summaryModel"></select>
+    <label for="target">번역 언어</label>
+    <select id="target"></select>
+    <label for="minutesLang">회의록 언어</label>
+    <select id="minutesLang"></select>
+    <label class="check"><input type="checkbox" id="translateOn"> 받아쓰기할 때 번역 켜기</label>
+  </div>
+  <div class="card">
+    <h2>보안 안내</h2>
+    <div class="hint">API 키는 이 기기의 브라우저 저장소에만 보관되며, 키를 보내는 곳은 Soniox, Groq/OpenAI뿐입니다. 공용 기기에서는 사용 후 "키 지우기"를 누르세요.</div>
+    <div class="btns" style="margin-top:8px">
+      <button class="b" id="btnSaveSettings">설정 저장</button>
+      <button class="b danger" id="btnClearKeys">키 지우기</button>
+    </div>
+    <div class="ok" id="setMsg"></div>
+  </div>
+</section>
+
+<script src="app.js"></script>
+<script>
+(function () {
+  "use strict";
+  const L = window.LiveNote;
+  const $ = (id) => document.getElementById(id);
+  const STORE = "livenote.settings.v1";
+  const DEFAULTS = {
+    sonioxKey: "", srcLang: "auto", provider: "groq", llmKey: "",
+    model: "openai/gpt-oss-20b", summaryModel: "openai/gpt-oss-20b",
+    target: "한국어", minutesLang: "한국어", translateOn: false,
+  };
+  let session = null;
+  let last = null;            // 마지막 받아쓰기 결과 {entries, summaries, startedAt, wav}
+  let minutesMd = "";
+
+  function loadSettings() {
+    try { return Object.assign({}, DEFAULTS, JSON.parse(localStorage.getItem(STORE) || "{}")); }
+    catch (e) { return Object.assign({}, DEFAULTS); }
+  }
+  function readForm() {
+    return {
+      sonioxKey: $("sonioxKey").value.trim(),
+      srcLang: $("srcLang").value,
+      provider: $("provider").value,
+      llmKey: $("llmKey").value.trim(),
+      model: $("model").value,
+      summaryModel: $("summaryModel").value,
+      target: $("target").value,
+      minutesLang: $("minutesLang").value,
+      translateOn: $("translateOn").checked,
+    };
+  }
+  function fillSelect(id, values, current, labels) {
+    const el = $(id);
+    el.innerHTML = "";
+    values.forEach((v) => {
+      const o = document.createElement("option");
+      o.value = v; o.textContent = labels ? labels[v] : v;
+      el.appendChild(o);
+    });
+    el.value = current;
+  }
+  function fillForm(s) {
+    fillSelect("srcLang", Object.keys(L.SRC_LANGS), s.srcLang, L.SRC_LANGS);
+    fillSelect("provider", Object.keys(L.PROVIDERS), s.provider,
+      Object.fromEntries(Object.entries(L.PROVIDERS).map(([k, v]) => [k, v.label])));
+    refreshModels(s);
+    fillSelect("target", L.TARGET_LANGS.concat([]), s.target);
+    fillSelect("minutesLang", ["한국어", "English", "日本語", "中文"], s.minutesLang);
+    $("sonioxKey").value = s.sonioxKey;
+    $("llmKey").value = s.llmKey;
+    $("translateOn").checked = !!s.translateOn;
+  }
+  function refreshModels(s) {
+    const models = L.PROVIDERS[$("provider").value].models;
+    fillSelect("model", models, models.includes(s.model) ? s.model : models[0]);
+    fillSelect("summaryModel", models, models.includes(s.summaryModel) ? s.summaryModel : models[0]);
+  }
+
+  function saveSettings(msgId) {
+    const s = readForm();
+    localStorage.setItem(STORE, JSON.stringify(s));
+    $(msgId || "setMsg").textContent = "설정을 저장했습니다.";
+    return s;
+  }
+
+  function setStatus(label, cls) {
+    $("statusText").textContent = label;
+    $("dot").className = "dot " + (cls || "");
+  }
+
+  function tabTo(name) {
+    document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("on", b.dataset.tab === name));
+    document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === "tab-" + name));
+  }
+
+  function addFinal(entry, translating) {
+    const log = $("log");
+    if (log.querySelector(".hint")) log.innerHTML = "";
+    const row = document.createElement("div");
+    row.className = "row";
+    row.dataset.id = entry.id;
+    row.innerHTML = '<div class="time"></div><div class="orig"></div>';
+    row.querySelector(".time").textContent = entry.time;
+    row.querySelector(".orig").textContent = entry.original;
+    if (translating) {
+      const t = document.createElement("div");
+      t.className = "tr wait"; t.textContent = "번역 중…";
+      row.appendChild(t);
+    }
+    log.appendChild(row);
+    row.scrollIntoView({ block: "end" });
+  }
+  function setTranslation(id, text) {
+    const row = document.querySelector(`#log .row[data-id="${id}"]`);
+    if (!row) return;
+    let t = row.querySelector(".tr");
+    if (!t) { t = document.createElement("div"); row.appendChild(t); }
+    t.className = "tr";
+    t.textContent = text || "(번역 없음)";
+  }
+  function addSummary(s) {
+    const box = $("summaries");
+    if (box.classList.contains("hint")) { box.innerHTML = ""; box.classList.remove("hint"); }
+    const d = document.createElement("div");
+    d.className = "row";
+    d.innerHTML = '<div class="time"></div><div class="summary"></div>';
+    d.querySelector(".time").textContent = s.range;
+    d.querySelector(".summary").textContent = s.text;
+    box.appendChild(d);
+  }
+  function liveMsg(text) { $("liveMsg").textContent = text || ""; }
+
+  async function start() {
+    const s = saveSettings("liveMsg");
+    if (!s.sonioxKey) { liveMsg("설정에서 Soniox API 키를 먼저 입력하세요."); tabTo("settings"); return; }
+    if (s.translateOn && !s.llmKey) liveMsg("번역 API 키가 없어 번역 없이 받아씁니다.");
+    $("btnStart").disabled = true;
+    $("btnExport").disabled = false;
+    $("btnWav").disabled = true;
+    $("saveMsg").textContent = "";
+    $("log").innerHTML = "";
+    $("summaries").innerHTML = "";
+    $("summaries").classList.add("hint");
+    $("summaries").textContent = "6문장 또는 90초마다 요약이 추가됩니다.";
+    $("interim").textContent = "";
+    last = null;
+    session = new L.LiveSession({
+      sonioxKey: s.sonioxKey, src: s.srcLang, provider: s.provider, llmKey: s.llmKey,
+      model: s.model, summaryModel: s.summaryModel, translate: s.translateOn, target: s.target,
+      minutesLang: s.minutesLang,
+    }, {
+      onFinal: (e, tr) => addFinal(e, tr),
+      onTranslation: (id, text) => setTranslation(id, text),
+      onInterim: (text) => { $("interim").textContent = text || ""; },
+      onSummary: (e) => addSummary(e),
+      onStatus: (label, cls) => setStatus(label, cls),
+      onError: (msg) => liveMsg(msg),
+      onEnd: () => {},
+    });
+    try {
+      await session.start();
+      $("btnStop").disabled = false;
+      acquireWake();
+    } catch (e) {
+      liveMsg(e.message || String(e));
+      setStatus("대기 중", "");
+      session = null;
+      $("btnStart").disabled = false;
+    }
+  }
+
+  async function stop() {
+    if (!session) return;
+    $("btnStop").disabled = true;
+    setStatus("마무리 중…", "");
+    const s = session;
+    session = null;
+    last = await s.stop();
+    $("btnStart").disabled = false;
+    $("btnWav").disabled = false;
+    setStatus("완료", "");
+    releaseWake();
+  }
+
+  let wakeLock = null;
+  async function acquireWake() {
+    try { if ("wakeLock" in navigator) wakeLock = await navigator.wakeLock.request("screen"); } catch (e) {}
+  }
+  function releaseWake() { try { if (wakeLock) wakeLock.release(); } catch (e) {} wakeLock = null; }
+
+  function download(blob, name) {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(blob);
+    a.download = name;
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  function stamp() { return new Date().toISOString().slice(0, 19).replace(/[:T]/g, "-"); }
+
+  async function makeMinutes() {
+    const s = saveSettings("minMsg");
+    const entries = (session ? session.entries : (last ? last.entries : [])) || [];
+    if (!entries.length) { $("minMsg").textContent = "회의록을 만들 자막이 없습니다. 먼저 받아쓰기를 하세요."; return; }
+    if (!s.llmKey) { $("minMsg").textContent = "설정에서 번역·회의록 API 키를 입력하세요."; return; }
+    $("btnMinutes").disabled = true;
+    $("minMsg").textContent = "회의록을 만드는 중입니다… (길이에 따라 몇 분 걸릴 수 있습니다)";
+    try {
+      minutesMd = await L.buildMinutes(entries, {
+        provider: s.provider, model: s.model, key: s.llmKey, lang: s.minutesLang,
+      });
+      $("minutesOut").textContent = minutesMd;
+      $("btnMinutesSave").disabled = false;
+      $("minMsg").textContent = "";
+      if (last) last.minutes = minutesMd;
+    } catch (e) {
+      $("minMsg").textContent = "회의록 오류: " + e.message;
+    } finally {
+      $("btnMinutes").disabled = false;
+    }
+  }
+
+  function exportMd() {
+    const data = last || (session ? { entries: session.entries, summaries: session.summaries, startedAt: session.startedAt.toLocaleString("ko-KR") } : null);
+    if (!data || !data.entries.length) { $("saveMsg").textContent = "저장할 자막이 없습니다."; return; }
+    const md = L.buildMarkdown(Object.assign({}, data, { minutes: minutesMd }));
+    download(new Blob([md], { type: "text/markdown;charset=utf-8" }), "livenote_" + stamp() + ".md");
+    $("saveMsg").textContent = "기록을 저장했습니다.";
+  }
+
+  function clearKeys() {
+    if (!confirm("저장된 API 키를 이 기기에서 지울까요?")) return;
+    localStorage.removeItem(STORE);
+    fillForm(Object.assign({}, DEFAULTS));
+    $("setMsg").textContent = "키를 지웠습니다.";
+  }
+
+  // 이벤트 연결
+  document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => tabTo(b.dataset.tab)));
+  $("provider").addEventListener("change", () => refreshModels(readForm()));
+  $("btnStart").onclick = start;
+  $("btnStop").onclick = stop;
+  $("btnExport").onclick = exportMd;
+  $("btnWav").onclick = () => {
+    if (!last || !last.wav) return;
+    download(last.wav, "livenote_recording_" + stamp() + ".wav");
+    $("saveMsg").textContent = "녹음 파일을 저장했습니다.";
+  };
+  $("btnMinutes").onclick = makeMinutes;
+  $("btnMinutesSave").onclick = () => {
+    if (!minutesMd) return;
+    download(new Blob([minutesMd], { type: "text/markdown;charset=utf-8" }), "minutes_" + stamp() + ".md");
+  };
+  $("btnSaveSettings").onclick = () => saveSettings("setMsg");
+  $("btnClearKeys").onclick = clearKeys;
+
+  fillForm(loadSettings());
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+})();
+</script>
+</body>
+</html>
