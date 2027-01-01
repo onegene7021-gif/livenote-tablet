@@ -11,8 +11,9 @@
   const SONIOX_MODEL = "stt-rt-v6";
   const SR = 16000;
   const CHUNK = 3200;                 // 0.2초 분량
-  const PENDING_FLUSH_MS = 1200;      // 문장 부호 없이 이만큼 멈추면 자막으로 확정
-  const MAX_PENDING_TEXT_LEN = 60;
+  // 문장 단위 자막: 문장 부호가 나올 때까지 기다리고, 부호 없이 길게 멈출 때만 확정합니다
+  const PENDING_FLUSH_MS = 2500;      // 부호 없이 이만큼 멈추면 그때까지의 말을 한 문장으로 확정 (말 중간 끊김 방지)
+  const MAX_PENDING_TEXT_LEN = 200;   // 이 글자 수를 넘기면 강제로 확정 (매우 긴 말 대비)
   const SUMMARY_BLOCK_SENTENCES = 6;  // PC 앱과 같은 요약 구간 기준
   const SUMMARY_BLOCK_MS = 90000;
   const MINUTES_PART_CHARS = 2000;    // 긴 회의는 이 길이로 나눠 요약한 뒤 합칩니다
@@ -27,6 +28,11 @@
       label: "OpenAI",
       url: "https://api.openai.com/v1/chat/completions",
       models: ["gpt-4o-mini", "gpt-4o"],
+    },
+    gemini: {
+      label: "Google Gemini",
+      url: "https://generativelanguage.googleapis.com/v1beta/models",
+      models: ["gemini-3.5-flash-lite"],   // PC 앱과 같은 모델 (구버전 2.5는 신규 사용자에게 중단됨)
     },
   };
   const TARGET_LANGS = ["한국어", "English", "日本語", "中文", "Español"];
@@ -162,9 +168,14 @@
 
   async function callLLM(provider, model, key, prompt, fetchImpl) {
     const doFetch = fetchImpl || root.fetch.bind(root);
-    const url = PROVIDERS[provider].url;
+    const isGemini = provider === "gemini";
+    const url = isGemini ? `${PROVIDERS.gemini.url}/${model}:generateContent` : PROVIDERS[provider].url;
     for (let attempt = 0; attempt < 4; attempt++) {
-      const res = await doFetch(url, {
+      const res = await doFetch(url, isGemini ? {
+        method: "POST",
+        headers: { "x-goog-api-key": key, "Content-Type": "application/json" },
+        body: JSON.stringify({ contents: [{ parts: [{ text: prompt }] }], generationConfig: { temperature: 0.2 } }),
+      } : {
         method: "POST",
         headers: { "Authorization": "Bearer " + key, "Content-Type": "application/json" },
         body: JSON.stringify({ model, messages: [{ role: "user", content: prompt }], temperature: 0.2 }),
@@ -179,7 +190,10 @@
         throw new Error(`${res.status} ${detail}`.trim());
       }
       const body = await res.json();
-      return String(body.choices?.[0]?.message?.content || "").trim();
+      const text = isGemini
+        ? (body.candidates?.[0]?.content?.parts || []).map((p) => p.text || "").join("")
+        : body.choices?.[0]?.message?.content;
+      return String(text || "").trim();
     }
     throw new Error("요청 한도를 넘었습니다. 잠시 뒤 다시 시도하세요.");
   }

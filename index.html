@@ -12,7 +12,7 @@
 :root{--bg:#0f1420;--panel:#171e2e;--text:#e9edf5;--sub:#9aa6bf;--acc:#4f7cff;--danger:#e5484d;--ok:#30a46c;--line:#262f44;--tr:#b9d0ff}
 *{box-sizing:border-box}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--text);font-family:"Malgun Gothic","Apple SD Gothic Neo",system-ui,sans-serif}
-body{display:flex;flex-direction:column;height:100vh;height:100dvh}
+body{display:flex;flex-direction:column;height:100vh;height:100dvh;overflow:hidden}
 header{padding:10px 14px;display:flex;align-items:center;gap:10px;border-bottom:1px solid var(--line)}
 header h1{font-size:17px;margin:0;flex:1}
 #statusLabel{font-size:13px;color:var(--sub)}
@@ -22,17 +22,28 @@ header h1{font-size:17px;margin:0;flex:1}
 nav{display:flex;border-bottom:1px solid var(--line)}
 nav button{flex:1;background:none;color:var(--sub);border:0;padding:12px;font-size:15px;font-weight:bold;border-bottom:3px solid transparent;border-radius:0}
 nav button.on{color:var(--text);border-bottom-color:var(--acc)}
-section{flex:1;overflow-y:auto;padding:12px 14px;-webkit-overflow-scrolling:touch;display:none}
+section{flex:1;min-height:0;overflow-y:auto;padding:12px 14px;-webkit-overflow-scrolling:touch;display:none}
 section.on{display:flex;flex-direction:column;gap:10px}
+/* 받아쓰기 탭: 자막 칸이 남는 높이를 채우고, 그 안에서 스크롤합니다 (줄어들거나 잘리지 않음) */
+#tab-live > *{flex-shrink:0}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 12px}
 .card h2{font-size:14px;margin:0 0 6px;color:var(--sub);font-weight:bold}
+.opts{display:flex;gap:8px;flex-wrap:wrap;align-items:flex-end}
+.opt{flex:1;min-width:120px}
+.opt label{margin:0 0 3px}
+.opt.check-opt{flex:0 0 auto;min-width:0;display:flex;align-items:center;gap:6px;padding-bottom:10px}
+.opt.check-opt label{margin:0;white-space:nowrap}
+.opt.check-opt input{width:20px;height:20px}
+#logCard{flex:1 0 auto;min-height:170px;display:flex;flex-direction:column}
+#logBox{flex:1;min-height:0;overflow-y:auto;-webkit-overflow-scrolling:touch;padding-right:4px}
+#interim{flex:0 0 auto;font-size:18px;color:var(--sub);min-height:24px;word-break:keep-all;padding-top:6px;border-top:1px solid var(--line);margin-top:6px}
+#summaries{max-height:120px;overflow-y:auto}
 .row{padding:8px 0;border-bottom:1px solid var(--line)}
 .row:last-child{border-bottom:0}
 .time{font-size:12px;color:var(--sub)}
 .orig{font-size:19px;line-height:1.45;word-break:keep-all}
 .tr{font-size:16px;line-height:1.45;color:var(--tr);margin-top:4px;word-break:break-word}
 .tr.wait{color:var(--sub);font-style:italic}
-.interim{font-size:18px;color:var(--sub);min-height:26px;word-break:keep-all}
 .summary{white-space:pre-wrap;font-size:15px;line-height:1.5}
 .minutes{white-space:pre-wrap;font-size:15px;line-height:1.55;word-break:keep-all}
 .msg{color:#ffb4b4;font-size:14px}
@@ -48,7 +59,6 @@ input[type=password],input[type=text],select{width:100%;font-size:16px;padding:1
 .check{display:flex;align-items:center;gap:8px;font-size:15px;margin-top:8px}
 .check input{width:20px;height:20px}
 .hint{font-size:12px;color:var(--sub);line-height:1.5}
-a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
 </style>
 </head>
 <body>
@@ -65,24 +75,33 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
 <!-- 받아쓰기 -->
 <section id="tab-live" class="on">
   <div class="card">
-    <h2>받아쓰기 설정</h2>
-    <label for="srcLang">받아쓰는 언어</label>
-    <select id="srcLang"></select>
-    <label class="check"><input type="checkbox" id="translateOn"> 받아쓰기할 때 번역 켜기</label>
-    <label for="target">번역 언어</label>
-    <select id="target"></select>
-    <label for="minutesLang">회의록 작성 언어</label>
-    <select id="minutesLang"></select>
+    <div class="opts">
+      <div class="opt">
+        <label for="srcLang">받아쓰는 언어</label>
+        <select id="srcLang"></select>
+      </div>
+      <div class="opt">
+        <label for="target">번역 언어</label>
+        <select id="target"></select>
+      </div>
+      <div class="opt">
+        <label for="minutesLang">회의록 언어</label>
+        <select id="minutesLang"></select>
+      </div>
+      <div class="opt check-opt">
+        <input type="checkbox" id="translateOn"><label for="translateOn">번역 켜기</label>
+      </div>
+    </div>
   </div>
   <div class="btns">
     <button class="b primary" id="btnStart">시작</button>
     <button class="b danger" id="btnStop" disabled>멈춤</button>
   </div>
   <div class="msg" id="liveMsg"></div>
-  <div class="card">
+  <div class="card" id="logCard">
     <h2>자막 · 번역</h2>
-    <div id="log"><div class="hint">시작을 누르고 말하면 자막이 나옵니다. 번역을 켠 경우 문장 아래에 번역이 붙습니다.</div></div>
-    <div class="interim" id="interim"></div>
+    <div id="logBox"><div id="log"><div class="hint">시작을 누르고 말하면 자막이 나옵니다. 번역을 켠 경우 문장 아래에 번역이 붙습니다.</div></div></div>
+    <div id="interim"></div>
   </div>
   <div class="card">
     <h2>실시간 요약</h2>
@@ -133,9 +152,11 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
     <h2>번역 · 회의록 (LLM)</h2>
     <label for="provider">서비스</label>
     <select id="provider"></select>
-    <div class="hint">Groq를 고르면 위의 Groq 키를 씁니다. OpenAI를 고르면 아래 OpenAI 키를 씁니다.</div>
+    <div class="hint">서비스에 맞는 키 칸을 씁니다: Groq → 위의 Groq 키, OpenAI → 아래 OpenAI 키, Gemini → 아래 Gemini 키.</div>
     <label for="openaiKey">OpenAI API 키 (OpenAI 선택 시)</label>
     <input type="password" id="openaiKey" autocomplete="off">
+    <label for="geminiKey">Gemini API 키 (Gemini 선택 시)</label>
+    <input type="password" id="geminiKey" autocomplete="off">
     <label for="model">번역 모델</label>
     <select id="model"></select>
     <label for="summaryModel">요약 모델</label>
@@ -143,7 +164,7 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
   </div>
   <div class="card">
     <h2>보안 안내</h2>
-    <div class="hint">API 키는 이 기기의 브라우저 저장소에만 보관되며, 키를 보내는 곳은 Soniox, Groq/OpenAI뿐입니다. 공용 기기에서는 사용 후 "키 지우기"를 누르세요.</div>
+    <div class="hint">API 키는 이 기기의 브라우저 저장소에만 보관되며, 키를 보내는 곳은 각 서비스(Soniox, Deepgram, Groq, OpenAI, Google)뿐입니다. 공용 기기에서는 사용 후 "키 지우기"를 누르세요.</div>
     <div class="btns" style="margin-top:8px">
       <button class="b" id="btnSaveSettings">설정 저장</button>
       <button class="b danger" id="btnClearKeys">키 지우기</button>
@@ -160,7 +181,7 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
   const $ = (id) => document.getElementById(id);
   const STORE = "livenote.settings.v1";
   const DEFAULTS = {
-    stt: "soniox", sonioxKey: "", deepgramKey: "", groqKey: "", openaiKey: "", srcLang: "auto",
+    stt: "soniox", sonioxKey: "", deepgramKey: "", groqKey: "", openaiKey: "", geminiKey: "", srcLang: "auto",
     provider: "groq", model: "openai/gpt-oss-20b", summaryModel: "openai/gpt-oss-20b",
     target: "한국어", minutesLang: "한국어", translateOn: false,
   };
@@ -175,13 +196,18 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
     // 이전 버전은 LLM 키 하나(llmKey)만 저장했으므로, 서비스에 맞는 칸으로 옮깁니다
     if (saved.llmKey) {
       if (saved.provider === "openai" && !saved.openaiKey) s.openaiKey = saved.llmKey;
-      if (saved.provider !== "openai" && !saved.groqKey) s.groqKey = saved.llmKey;
+      else if (saved.provider === "gemini" && !saved.geminiKey) s.geminiKey = saved.llmKey;
+      else if (saved.provider !== "openai" && saved.provider !== "gemini" && !saved.groqKey) s.groqKey = saved.llmKey;
     }
     delete s.llmKey;
     return s;
   }
   // 번역·회의록에 쓸 LLM 키 (서비스에 따라 다른 칸)
-  function llmKeyOf(s) { return s.provider === "openai" ? s.openaiKey : s.groqKey; }
+  function llmKeyOf(s) {
+    if (s.provider === "openai") return s.openaiKey;
+    if (s.provider === "gemini") return s.geminiKey;
+    return s.groqKey;
+  }
   function readForm() {
     return {
       stt: $("stt").value,
@@ -189,6 +215,7 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
       deepgramKey: $("deepgramKey").value.trim(),
       groqKey: $("groqKey").value.trim(),
       openaiKey: $("openaiKey").value.trim(),
+      geminiKey: $("geminiKey").value.trim(),
       srcLang: $("srcLang").value,
       provider: $("provider").value,
       model: $("model").value,
@@ -220,6 +247,7 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
     $("deepgramKey").value = s.deepgramKey;
     $("groqKey").value = s.groqKey;
     $("openaiKey").value = s.openaiKey;
+    $("geminiKey").value = s.geminiKey;
     $("translateOn").checked = !!s.translateOn;
   }
   function refreshModels(s) {
@@ -245,6 +273,13 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
     document.querySelectorAll("section").forEach((s) => s.classList.toggle("on", s.id === "tab-" + name));
   }
 
+  // 자막 칸을 맨 아래로 내립니다. 화면 전체는 움직이지 않습니다 (칸 안에서만 스크롤).
+  function scrollLogToEnd(force) {
+    const box = $("logBox");
+    const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+    if (force || nearBottom) box.scrollTop = box.scrollHeight;
+  }
+
   function addFinal(entry, translating) {
     const log = $("log");
     if (log.querySelector(".hint")) log.innerHTML = "";
@@ -260,7 +295,7 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
       row.appendChild(t);
     }
     log.appendChild(row);
-    row.scrollIntoView({ block: "end" });
+    scrollLogToEnd(true);
   }
   function setTranslation(id, text) {
     const row = document.querySelector(`#log .row[data-id="${id}"]`);
@@ -269,6 +304,7 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
     if (!t) { t = document.createElement("div"); row.appendChild(t); }
     t.className = "tr";
     t.textContent = text || "(번역 없음)";
+    scrollLogToEnd(false);
   }
   function addSummary(s) {
     const box = $("summaries");
@@ -279,6 +315,7 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
     d.querySelector(".time").textContent = s.range;
     d.querySelector(".summary").textContent = s.text;
     box.appendChild(d);
+    box.scrollTop = box.scrollHeight;
   }
   function liveMsg(text) { $("liveMsg").textContent = text || ""; }
 
