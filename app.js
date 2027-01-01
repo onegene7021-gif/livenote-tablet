@@ -167,6 +167,31 @@
     return lines.join("\n") + "\n";
   }
 
+  // 탭에서 내보낸 기록(.md)을 다시 읽습니다 (buildMarkdown 형식)
+  function parseRecordMd(text) {
+    const lines = String(text || "").split(/\r?\n/);
+    const entries = [], summaries = [], minutesLines = [];
+    let mode = null, cur = null;
+    for (const line of lines) {
+      if (line.startsWith("## 자막 기록")) { mode = "entries"; continue; }
+      if (line.startsWith("## 실시간 요약")) { mode = "summary"; continue; }
+      if (line === "---" && (mode === null || mode === "summary")) { mode = "minutes"; continue; }
+      if (mode === "entries") {
+        const m = /^- \[([^\]]+)\] (.*)$/.exec(line);
+        if (m) { entries.push({ id: entries.length + 1, time: m[1], original: m[2], translation: "" }); continue; }
+        const t = /^  - (.*)$/.exec(line);
+        if (t && entries.length) entries[entries.length - 1].translation = t[1];
+      } else if (mode === "summary") {
+        if (line.startsWith("### ")) { cur = { range: line.slice(4), text: "" }; summaries.push(cur); }
+        else if (cur && line.trim()) cur.text += (cur.text ? "\n" : "") + line;
+      } else if (mode === "minutes") {
+        minutesLines.push(line);
+      }
+    }
+    summaries.forEach((s) => { s.text = s.text.trim(); });
+    return { entries, summaries, minutes: minutesLines.join("\n").trim() };
+  }
+
   /* ---------- LLM 호출 ---------- */
 
   async function callLLM(provider, model, key, prompt, fetchImpl) {
@@ -633,6 +658,7 @@
     splitSentences, languageHints, translationPrompt, summaryPrompt, minutesPrompt,
     splitTranscript, parseSonioxTokens, encodeWav, buildMarkdown, callLLM, buildMinutes, LiveSession,
     STT_ENGINES, deepgramUrl, parseDeepgramMessage, WhisperSegmenter, GroqWhisperEngine, rmsOf, maskIfMuted,
+    parseRecordMd,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.LiveNote = api;

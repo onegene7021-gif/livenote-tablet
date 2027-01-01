@@ -132,9 +132,11 @@ button.sm:disabled{opacity:.4}
     <h2>저장</h2>
     <div class="btns">
       <button class="b" id="btnExport">기록 저장 (.md)</button>
+      <button class="b" id="btnLoad">기록 불러오기 (.md)</button>
       <button class="b" id="btnWav" disabled>녹음 저장 (.wav)</button>
     </div>
-    <div class="hint" style="margin-top:6px">녹음 저장은 멈춘 뒤에 누를 수 있습니다. 긴 회의는 파일이 커집니다.</div>
+    <input type="file" id="fileRecord" accept=".md,text/markdown,text/plain" hidden>
+    <div class="hint" style="margin-top:6px">녹음 저장은 멈춘 뒤에 누를 수 있습니다. 긴 회의는 파일이 커집니다. 기록 불러오기는 받아쓰기를 멈춘 뒤에 할 수 있습니다.</div>
     <div class="ok" id="saveMsg"></div>
   </div>
 </section>
@@ -500,6 +502,42 @@ button.sm:disabled{opacity:.4}
     $("saveMsg").textContent = "기록을 저장했습니다.";
   }
 
+  // 저장해 둔 기록(.md)을 다시 불러와 자막·요약·회의록을 화면에 올립니다
+  async function loadRecord(file) {
+    if (!$("btnStop").disabled) { $("saveMsg").textContent = "받아쓰기를 멈춘 뒤에 불러올 수 있습니다."; return; }
+    let rec;
+    try { rec = L.parseRecordMd(await file.text()); }
+    catch (e) { $("saveMsg").textContent = "파일을 읽지 못했습니다: " + e.message; return; }
+    if (!rec.entries.length) { $("saveMsg").textContent = "자막이 들어 있지 않은 파일입니다."; return; }
+
+    session = null;
+    last = { entries: rec.entries, summaries: rec.summaries, startedAt: "(불러온 기록)", wav: null };
+    editedIds = new Set(); editNav = -1; editingId = null;
+
+    $("log").innerHTML = "";
+    rec.entries.forEach((e) => {
+      addFinal(e, false);
+      if (e.translation) setTranslation(e.id, e.translation);
+    });
+    $("summaries").innerHTML = "";
+    $("summaries").classList.add("hint");
+    $("summaries").textContent = "6문장 또는 90초마다 요약이 추가됩니다.";
+    if (rec.summaries.length) {
+      $("summaries").innerHTML = "";
+      $("summaries").classList.remove("hint");
+      rec.summaries.forEach((s) => addSummary(s));
+    }
+    if (rec.minutes) {
+      minVersions.push({ label: "불러온 기록", md: rec.minutes });
+      minCurrent = minVersions.length - 1;
+      renderMinVersions();
+    }
+    $("btnExport").disabled = false;
+    $("btnWav").disabled = true;
+    $("saveMsg").textContent = `기록을 불러왔습니다 (자막 ${rec.entries.length}문장${rec.minutes ? ", 회의록 포함" : ""}).`;
+    $("logBox").scrollTop = 0;
+  }
+
   function clearKeys() {
     if (!confirm("저장된 API 키를 이 기기에서 지울까요?")) return;
     localStorage.removeItem(STORE);
@@ -582,6 +620,12 @@ button.sm:disabled{opacity:.4}
   $("btnStop").onclick = stop;
   $("btnMute").onclick = toggleMute;
   $("btnExport").onclick = exportMd;
+  $("btnLoad").onclick = () => $("fileRecord").click();
+  $("fileRecord").addEventListener("change", () => {
+    const f = $("fileRecord").files[0];
+    $("fileRecord").value = "";
+    if (f) loadRecord(f);
+  });
   $("btnWav").onclick = () => {
     if (!last || !last.wav) return;
     download(last.wav, "livenote_recording_" + stamp() + ".wav");
