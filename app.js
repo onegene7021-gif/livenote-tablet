@@ -197,6 +197,123 @@
     return callLLM(provider, model, key, minutesPrompt(notes.join("\n\n"), lang), fetchImpl);
   }
 
+  /* ---------- 음성 인식 엔진 (v2: Soniox · Deepgram · Groq Whisper) ---------- */
+  const DEEPGRAM_BASE = "wss://api.deepgram.com/v1/listen";
+  const GROQ_STT_URL = "https://api.groq.com/openai/v1/audio/transcriptions";
+  const GROQ_STT_MODEL = "whisper-large-v3";   // PC 앱과 같은 모델 (한국어 품질 우선)
+  const WHISPER_MIN_SEC = 2.5;                 // PC 앱 v2.15와 같은 구간 길이
+  const WHISPER_MAX_SEC = 6.0;
+  const WHISPER_SILENCE_SEC = 0.3;
+  const WHISPER_SILENCE_RMS = 0.0015;
+  const WHISPER_NO_SPEECH = 0.85;              // 말이 아닌 구간(무음·잡음) 제외 기준
+  const STT_ENGINES = {
+    soniox: "Soniox (실시간 스트리밍)",
+    deepgram: "Deepgram (실시간 스트리밍 · 가입 시 무료 크레딧)",
+    groq: "Groq Whisper (구간 전사 · 무료 티어)",
+  };
+
+  function deepgramUrl(src) {
+    const lang = src && src !== "auto" ? src : "multi";
+    const q = new URLSearchParams({
+      model: "nova-3", language: lang, smart_format: "true", punctuate: "true",
+      encoding: "linear16", sample_rate: String(SR), channels: "1", interim_results: "true",
+    });
+    return DEEPGRAM_BASE + "?" + q.toString();
+  }
+
+  function parseDeepgramMessage(data) {
+    if (!data || data.type !== "Results" || !data.channel) return null;
+    const alt = (data.channel.alternatives || [])[0] || {};
+    return { text: String(alt.transcript || "").trim(), isFinal: !!data.is_final };
+  }
+
+  function concatInt16(parts, total) {
+    const out = new Int16Array(total);
+    let off = 0;
+    parts.forEach((p) => { out.set(p, off); off += p.length; });
+    return out;
+  }
+
+  function rmsOf(int16) {
+    if (!int16.length) return 0;
+    let s = 0;
+    for (let i = 0; i < int16.length; i++) { const v = int16[i] / 32768; s += v * v; }
+    return Math.sqrt(s / int16.length);
+  }
+
+  // 말이 잠깐 멈추는 곳에서 구간을 끊어 Whisper에 보냅니다 (PC 앱의 quiet-cut 방식)
+  class WhisperSegmenter {
+    constructor() { this.parts = []; this.len = 0; this.hasSpeech = false; this.silentSec = 0; }
+    push(int16) {
+      const out = [];
+      this.parts.push(int16);
+      this.len += int16.length;
+      if (rmsOf(int16) >= WHISPER_SILENCE_RMS) { this.hasSpeech = true; this.silentSec = 0; }
+      else this.silentSec += int16.length / SR;
+      const sec = this.len / SR;
+      if ((this.hasSpeech && sec >= WHISPER_MIN_SEC && this.silentSec >= WHISPER_SILENCE_SEC) || sec >= WHISPER_MAX_SEC) {
+        const seg = this.cut();
+        if (seg) out.push(seg);
+      }
+      return out;
+    }
+    cut() {
+      const had = this.hasSpeech;
+      const seg = had ? concatInt16(this.parts, this.len) : null;
+      this.parts = []; this.len = 0; this.hasSpeech = false; this.silentSec = 0;
+      return seg;
+    }
+  }
+
+  class GroqWhisperEngine {
+    constructor(key, src, getContext, onText, onError, fetchImpl) {
+      this.key = key; this.src = src; this.getContext = getContext;
+      this.onText = onText; this.onError = onError;
+      this.fetchImpl = fetchImpl || root.fetch.bind(root);
+      this.seg = new WhisperSegmenter();
+      this.chain = Promise.resolve();
+    }
+    sendAudio(int16) {
+      this.seg.push(int16).forEach((s) => this.enqueue(s));
+    }
+    enqueue(seg) {
+      this.chain = this.chain.then(() => this.transcribe(seg)).catch((e) => this.onError("음성 인식 오류: " + e.message));
+    }
+    async transcribe(seg) {
+      const fd = new FormData();
+      fd.append("file", encodeWav([seg], SR), "audio.wav");
+      fd.append("model", GROQ_STT_MODEL);
+      fd.append("response_format", "verbose_json");
+      fd.append("temperature", "0");
+      if (this.src && this.src !== "auto") fd.append("language", this.src);
+      const ctx = this.getContext().join(" ").slice(-200);
+      if (ctx) fd.append("prompt", ctx);
+      let res = null;
+      for (let attempt = 0; attempt < 4; attempt++) {
+        res = await this.fetchImpl(GROQ_STT_URL, { method: "POST", headers: { "Authorization": "Bearer " + this.key }, body: fd });
+        if (res.status !== 429) break;
+        await new Promise((r) => setTimeout(r, 4000 * (attempt + 1)));
+      }
+      if (!res.ok) {
+        let detail = "";
+        try { detail = (await res.json()).error?.message || ""; } catch (e) {}
+        throw new Error(`${res.status} ${detail}`.trim());
+      }
+      const body = await res.json();
+      const segments = Array.isArray(body.segments) ? body.segments : null;
+      const text = segments
+        ? segments.filter((s) => (s.no_speech_prob ?? 0) <= WHISPER_NO_SPEECH).map((s) => s.text).join(" ")
+        : (body.text || "");
+      const clean = String(text).replace(/\s+/g, " ").trim();
+      if (clean) this.onText(clean);
+    }
+    async finish() {
+      const last = this.seg.cut();
+      if (last) this.enqueue(last);
+      await this.chain;
+    }
+  }
+
   /* ---------- 받아쓰기 세션 ---------- */
 
   class LiveSession {
@@ -227,28 +344,50 @@
 
     get translating() { return !!this.cfg.translate && !!this.cfg.llmKey; }
 
+    get engine() { return this.cfg.stt || "soniox"; }
+
     async start() {
-      if (!this.cfg.sonioxKey) throw new Error("설정에서 Soniox API 키를 입력해 주세요.");
+      const eng = this.engine;
+      const keyName = { soniox: "sonioxKey", deepgram: "deepgramKey", groq: "groqKey" }[eng];
+      if (!keyName) throw new Error("알 수 없는 음성 인식 엔진입니다.");
+      if (!this.cfg[keyName]) throw new Error(`설정에서 ${STT_ENGINES[eng].split(" (")[0]} API 키를 입력해 주세요.`);
       this.stream = await navigator.mediaDevices.getUserMedia({
         audio: { channelCount: 1, echoCancellation: false, noiseSuppression: true, autoGainControl: true },
       });
       this.ui.onStatus("연결 중…", "");
+
+      if (eng === "groq") {
+        // Groq Whisper는 연결 없이 구간마다 전사 요청을 보냅니다
+        this.groq = new GroqWhisperEngine(this.cfg.groqKey, this.cfg.src,
+          () => this.entries.slice(-3).map((e) => e.original),
+          (text) => this.onFinalText(text + " "),
+          (msg) => this.ui.onError(msg));
+        this.startAudio();
+        this.timer = setInterval(() => this.tick(), 250);
+        this.ui.onStatus("받아쓰는 중", "rec");
+        return;
+      }
+
       await new Promise((resolve, reject) => {
-        const ws = new WebSocket(SONIOX_URL, ["soniox-api-key", this.cfg.sonioxKey]);
+        const ws = eng === "deepgram"
+          ? new WebSocket(deepgramUrl(this.cfg.src), ["token", this.cfg.deepgramKey])
+          : new WebSocket(SONIOX_URL, ["soniox-api-key", this.cfg.sonioxKey]);
         ws.binaryType = "arraybuffer";
         this.ws = ws;
         ws.onopen = () => {
-          // API 키는 연결 프로토콜로 보내므로 설정 메시지에는 넣지 않습니다
-          ws.send(JSON.stringify({
-            model: SONIOX_MODEL, audio_format: "pcm_s16le", sample_rate: SR, num_channels: 1,
-            language_hints: languageHints(this.cfg.src), enable_endpoint_detection: true,
-          }));
+          if (eng === "soniox") {
+            // API 키는 연결 프로토콜로 보내므로 설정 메시지에는 넣지 않습니다
+            ws.send(JSON.stringify({
+              model: SONIOX_MODEL, audio_format: "pcm_s16le", sample_rate: SR, num_channels: 1,
+              language_hints: languageHints(this.cfg.src), enable_endpoint_detection: true,
+            }));
+          }
           this.startAudio();
           this.timer = setInterval(() => this.tick(), 250);
           this.ui.onStatus("받아쓰는 중", "rec");
           resolve();
         };
-        ws.onerror = () => reject(new Error("Soniox에 연결하지 못했습니다. 인터넷 연결과 Soniox 키를 확인하세요."));
+        ws.onerror = () => reject(new Error(`${STT_ENGINES[eng].split(" (")[0]}에 연결하지 못했습니다. 인터넷 연결과 키를 확인하세요.`));
         ws.onmessage = (ev) => this.onMessage(ev);
         ws.onclose = () => { this.ws = null; if (this.finished) this.finished(); };
       });
@@ -258,6 +397,17 @@
       if (typeof ev.data !== "string") return;
       let data;
       try { data = JSON.parse(ev.data); } catch (e) { return; }
+      if (this.engine === "deepgram") {
+        if (data.type === "Error" || data.err_code) {
+          this.ui.onError("Deepgram 오류: " + (data.description || data.err_msg || data.err_code || ""));
+          return;
+        }
+        const r = parseDeepgramMessage(data);
+        if (!r) return;
+        if (r.isFinal && r.text) this.onFinalText(r.text);
+        this.ui.onInterim(r.isFinal ? this.pending : (this.pending && r.text ? `${this.pending} ${r.text}` : (r.text || this.pending)));
+        return;
+      }
       if (data.error_code) {
         this.ui.onError(`Soniox 오류 (${data.error_code}): ${data.error_message || ""}`);
         if (data.error_code === 402) this.ui.onError("Soniox 잔액이 없습니다. Soniox 계정에 충전하세요.");
@@ -390,7 +540,9 @@
     }
 
     sendChunk(chunk) {
-      if (this.ws && this.ws.readyState === 1 && chunk.length) this.ws.send(chunk.buffer);
+      if (!chunk.length) return;
+      if (this.groq) { this.groq.sendAudio(chunk); return; }
+      if (this.ws && this.ws.readyState === 1) this.ws.send(chunk.buffer);
     }
 
     releaseAudio() {
@@ -408,12 +560,19 @@
       this.releaseAudio();
       if (this.pcmLen > 0) this.sendChunk(this.takePcm(this.pcmLen));
       clearInterval(this.timer);
-      const closed = new Promise((resolve) => { this.finished = resolve; });
-      if (this.ws && this.ws.readyState === 1) {
-        this.ws.send("");  // 빈 문자열: 소리가 끝났다는 신호
-        await Promise.race([closed, new Promise((r) => setTimeout(r, 10000))]);
+      if (this.groq) {
+        // 남은 구간을 모두 전사한 뒤 끝냅니다
+        await this.groq.finish();
+        this.groq = null;
+      } else {
+        const closed = new Promise((resolve) => { this.finished = resolve; });
+        if (this.ws && this.ws.readyState === 1) {
+          // Soniox: 빈 문자열이 '소리 끝'  /  Deepgram: CloseStream 메시지
+          this.ws.send(this.engine === "deepgram" ? JSON.stringify({ type: "CloseStream" }) : "");
+          await Promise.race([closed, new Promise((r) => setTimeout(r, 10000))]);
+        }
+        if (this.ws) { try { this.ws.close(); } catch (e) {} this.ws = null; }
       }
-      if (this.ws) { try { this.ws.close(); } catch (e) {} this.ws = null; }
       this.flushPending(true);
       this.flushSummary(true);
       await this.trChain;
@@ -431,6 +590,7 @@
     SONIOX_URL, PROVIDERS, TARGET_LANGS, NO_TRANSLATE, SRC_LANGS,
     splitSentences, languageHints, translationPrompt, summaryPrompt, minutesPrompt,
     splitTranscript, parseSonioxTokens, encodeWav, buildMarkdown, callLLM, buildMinutes, LiveSession,
+    STT_ENGINES, deepgramUrl, parseDeepgramMessage, WhisperSegmenter, GroqWhisperEngine, rmsOf,
   };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   root.LiveNote = api;
