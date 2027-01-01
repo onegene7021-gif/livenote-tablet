@@ -123,10 +123,13 @@
   }
 
   // Soniox 응답 토큰 → {finals, interim}. 번역 토큰은 제외합니다.
+  // <end>, <fin> 같은 제어 토큰은 글자가 아니므로 화면에 넣지 않습니다
+  function isControlToken(text) { return /^\s*<[^>]+>\s*$/.test(String(text || "")); }
+
   function parseSonioxTokens(data) {
     const tokens = (data.tokens || []).filter((t) => {
       const st = t.translation_status || "none";
-      return st === "none" || st === "original";
+      return (st === "none" || st === "original") && !isControlToken(t.text);
     });
     const finals = tokens.filter((t) => t.is_final).map((t) => t.text || "").join("").trim();
     const interim = tokens.filter((t) => !t.is_final).map((t) => t.text || "").join("").trim();
