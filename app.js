@@ -12,8 +12,7 @@
   const SR = 16000;
   const CHUNK = 3200;                 // 0.2초 분량
   // 문장 단위 자막: 문장 부호가 나올 때까지 기다리고, 부호 없이 길게 멈출 때만 확정합니다
-  const GROQ_PAUSE_FLUSH_MS = 5000; // Groq(구간 전사)은 5초 멈출 때만 문장 확정 (말 중간 끊김 방지)
-  const PENDING_FLUSH_MS = 2500;      // 부호 없이 이만큼 멈추면 그때까지의 말을 한 문장으로 확정 (말 중간 끊김 방지)
+  const PENDING_FLUSH_MS = 5000;      // 부호 없이 5초 멈추면 그때까지의 말을 한 문장으로 확정 (모든 엔진 공통, 말 중간 끊김 방지)
   const MAX_PENDING_TEXT_LEN = 200;   // 이 글자 수를 넘기면 강제로 확정 (매우 긴 말 대비)
   const SUMMARY_BLOCK_SENTENCES = 6;  // PC 앱과 같은 요약 구간 기준
   const SUMMARY_BLOCK_MS = 90000;
@@ -486,8 +485,7 @@
 
     flushPending(force) {
       if (!this.pending.trim()) return;
-      const waitMs = this.engine === "groq" ? GROQ_PAUSE_FLUSH_MS : PENDING_FLUSH_MS;
-      if (!force && Date.now() - this.pendingSince < waitMs) return;
+      if (!force && Date.now() - this.pendingSince < PENDING_FLUSH_MS) return;
       const sentence = this.pending.trim();
       this.pending = "";
       this.emit(sentence);
