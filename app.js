@@ -484,6 +484,7 @@
 
     enqueueTranslation(entry) {
       const context = this.entries.slice(-4, -1).map((e) => e.original);
+      entry.trPending = true;
       this.trChain = this.trChain.then(async () => {
         try {
           const text = await callLLM(this.cfg.provider, this.cfg.model, this.cfg.llmKey,
@@ -493,8 +494,22 @@
         } catch (e) {
           this.ui.onTranslation(entry.id, "");
           this.ui.onError("번역 오류: " + e.message);
+        } finally {
+          entry.trPending = false;
         }
       });
+    }
+
+    // 녹음 중 번역 켜기/끄기. 켜면 번역이 없는 앞 문장도 번역합니다. 키가 없으면 false.
+    setTranslate(on) {
+      if (on && !this.cfg.llmKey) return false;
+      this.cfg.translate = !!on;
+      if (this.translating) {
+        this.entries.forEach((e) => {
+          if (!e.translation && !e.trPending) this.enqueueTranslation(e);
+        });
+      }
+      return true;
     }
 
     flushSummary(force) {
