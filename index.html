@@ -64,6 +64,16 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
 
 <!-- 받아쓰기 -->
 <section id="tab-live" class="on">
+  <div class="card">
+    <h2>받아쓰기 설정</h2>
+    <label for="srcLang">받아쓰는 언어</label>
+    <select id="srcLang"></select>
+    <label class="check"><input type="checkbox" id="translateOn"> 받아쓰기할 때 번역 켜기</label>
+    <label for="target">번역 언어</label>
+    <select id="target"></select>
+    <label for="minutesLang">회의록 작성 언어</label>
+    <select id="minutesLang"></select>
+  </div>
   <div class="btns">
     <button class="b primary" id="btnStart">시작</button>
     <button class="b danger" id="btnStop" disabled>멈춤</button>
@@ -117,8 +127,6 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
     <input type="password" id="deepgramKey" autocomplete="off">
     <label for="groqKey">Groq API 키 (Whisper 음성 인식 · Groq 번역/회의록 공통)</label>
     <input type="password" id="groqKey" autocomplete="off">
-    <label for="srcLang">말하는 언어</label>
-    <select id="srcLang"></select>
     <div class="hint" style="margin-top:8px">Soniox: 유료, 글자가 실시간으로 나옵니다. Deepgram: 가입 시 무료 크레딧. Groq Whisper: 무료 티어 있음, 말이 멈춘 뒤 구간 단위로 나와서 조금 늦습니다.</div>
   </div>
   <div class="card">
@@ -132,11 +140,6 @@ a.dl{display:inline-block;color:#9fc0ff;font-size:15px;margin-top:6px}
     <select id="model"></select>
     <label for="summaryModel">요약 모델</label>
     <select id="summaryModel"></select>
-    <label for="target">번역 언어</label>
-    <select id="target"></select>
-    <label for="minutesLang">회의록 언어</label>
-    <select id="minutesLang"></select>
-    <label class="check"><input type="checkbox" id="translateOn"> 받아쓰기할 때 번역 켜기</label>
   </div>
   <div class="card">
     <h2>보안 안내</h2>
